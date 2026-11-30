@@ -2,7 +2,7 @@
 
 **Name:** ActionBrain
 
-**Short description (≤132 chars):** Send selected text to your ActionBrain Inbox and get reminders for your tasks and commitments. Free and open source.
+**Short description (≤132 chars):** Send selected text to your ActionBrain Inbox and get reminders for your tasks and commitments. Free to use.
 
 **Category:** Productivity
 
@@ -11,10 +11,10 @@ ActionBrain turns what you read into tasks you approve.
 - Select text on any page, right-click, and choose **Send to ActionBrain**. It lands in your ActionBrain Inbox, where AI suggests tasks and commitments. Nothing is created until you confirm.
 - Get desktop reminders for your tasks and commitments that are due or overdue, and a nudge when someone owes you something.
 
-The extension never reads pages by itself, has no ads, and sells no data. It is open source (Apache-2.0) and free: https://github.com/afrose0719/ActionBrain
+The extension never reads pages by itself, has no ads, and sells no data.
 You need a free ActionBrain account.
 
-**Privacy policy:** `https://<your-domain>/privacy` · **Support:** the web app's address (stores reject a GitHub link as the only support URL for some listings).
+**Privacy policy:** https://action-brain-sigma.vercel.app/privacy · **Support / homepage:** https://action-brain-sigma.vercel.app
 
 ## Packaging
 - Chrome and Edge: zip the contents of `extension/` (manifest at the zip root). Edge accepts the same Manifest V3 package.

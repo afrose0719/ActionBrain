@@ -125,10 +125,9 @@ export function AppShell({ email, children }: { email: string; children: React.R
           {children}
         </main>
         <footer className="mx-auto flex w-full max-w-5xl flex-wrap gap-4 px-4 pb-6 text-xs text-ink-muted sm:px-6 lg:px-8">
-          <span>ActionBrain is free and open source (Apache-2.0).</span>
+          <span>ActionBrain: free plan, with optional premium features.</span>
           <Link href="/privacy" className="underline">Privacy</Link>
           <Link href="/terms" className="underline">Terms</Link>
-          <a href="https://github.com/afrose0719/ActionBrain" className="underline">Source code</a>
         </footer>
       </div>
     </div>

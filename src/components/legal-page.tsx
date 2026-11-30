@@ -14,7 +14,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
       <p className="mb-2 text-sm text-ink-muted">
-        <Link href="/" className="underline">ActionBrain</Link> · open source (Apache-2.0) · free for everyone
+        <Link href="/" className="underline">ActionBrain</Link> · free plan and optional premium plan
       </p>
       <h1 className="mb-1">{title}</h1>
       <p className="mb-8 text-sm text-ink-muted">Last updated: {LAST_UPDATED}</p>
@@ -25,7 +25,6 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         <Link href="/privacy" className="underline">Privacy policy</Link>
         <Link href="/terms" className="underline">Terms</Link>
         <Link href="/delete-account" className="underline">Delete your account</Link>
-        <a href="https://github.com/afrose0719/ActionBrain" className="underline">Source code</a>
       </nav>
     </main>
   );

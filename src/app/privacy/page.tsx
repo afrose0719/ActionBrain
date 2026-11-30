@@ -11,7 +11,7 @@ export default function PrivacyPage() {
     <LegalPage title="Privacy policy">
       <section>
         <p>
-          ActionBrain is an open-source, free app that turns what you say, receive and promise into tasks and commitments you approve.
+          ActionBrain is an app that turns what you say, receive and promise into tasks and commitments you approve.
           It has no ads, sells no data, and has no paid tier. This policy covers the web app, the ActionBrain Android app and the
           ActionBrain browser extension.
         </p>
@@ -98,7 +98,7 @@ export default function PrivacyPage() {
 
       <section>
         <h2>Changes and contact</h2>
-        <p>We update this page when the app changes and change the date above. The source code is public, so you can check what the app does.</p>
+        <p>We update this page when the app changes and change the date above.</p>
         <ContactLine />
       </section>
     </LegalPage>
