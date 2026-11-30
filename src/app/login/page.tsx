@@ -131,7 +131,7 @@ export default function LoginPage() {
           </button>
         </form>
         <p className="mt-4 text-center text-xs text-ink-muted">
-          Free and open source. <a className="underline" href="/privacy">Privacy</a> · <a className="underline" href="/terms">Terms</a>
+          Free to start. <a className="underline" href="/privacy">Privacy</a> · <a className="underline" href="/terms">Terms</a>
         </p>
       </div>
     </main>

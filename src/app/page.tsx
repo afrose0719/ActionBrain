@@ -30,7 +30,7 @@ export default function Home() {
             See the design
           </Link>
         </div>
-        <p className="text-xs text-ink-muted">Free and open source. Your own AI key. Your data stays yours.</p>
+        <p className="text-xs text-ink-muted">Free to start. Your own AI key. Your data stays yours.</p>
       </div>
 
       <ol className="grid w-full gap-3 text-left sm:grid-cols-2">
@@ -50,7 +50,6 @@ export default function Home() {
       <nav className="flex gap-4 text-xs text-ink-muted" aria-label="Legal">
         <Link href="/privacy" className="underline">Privacy</Link>
         <Link href="/terms" className="underline">Terms</Link>
-        <a href="https://github.com/afrose0719/ActionBrain" className="underline">Source code</a>
       </nav>
     </main>
   );

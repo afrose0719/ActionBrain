@@ -8,10 +8,10 @@ export default function TermsPage() {
   return (
     <LegalPage title="Terms of use">
       <section>
-        <h2>Free and open source</h2>
+        <h2>Plans</h2>
         <p>
-          ActionBrain is free. Its source code is published under the{" "}
-          <a className="underline" href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>. You may use, change and share it under that licence.
+          ActionBrain has a free plan. Optional premium features (for example hosted meeting minutes) may be offered for a fee; the price
+          and what it includes are shown before you pay, and nothing is charged without your agreement.
         </p>
       </section>
       <section>
@@ -34,7 +34,7 @@ export default function TermsPage() {
       <section>
         <h2>No warranty</h2>
         <p>
-          ActionBrain is provided &quot;AS IS&quot;, without warranties or conditions of any kind, as set out in the Apache License 2.0.
+          ActionBrain is provided &quot;AS IS&quot;, without warranties or conditions of any kind.
           To the extent the law allows, the contributors are not liable for any loss arising from its use.
         </p>
       </section>
