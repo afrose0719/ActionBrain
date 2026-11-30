@@ -30,10 +30,13 @@ export function firefoxManifest(chromeManifest) {
   m.browser_specific_settings = {
     gecko: {
       id: FIREFOX_ID,
-      strict_min_version: "128.0",
+      strict_min_version: "140.0",
       // AMO asks every new add-on to declare what it sends: the text the user selects, and their ActionBrain sign-in.
       data_collection_permissions: { required: ["websiteContent", "authenticationInfo"] },
     },
+    // Desktop only: Firefox 140 is the first version that understands data_collection_permissions. No "gecko_android" key on purpose:
+    // it marks the add-on as Android-compatible, and Firefox for Android has no right-click menu. (AMO then shows one harmless
+    // warning about Android versions.)
   };
   return m;
 }
