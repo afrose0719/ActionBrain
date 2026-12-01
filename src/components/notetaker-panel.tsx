@@ -6,6 +6,7 @@ import { authFetch } from "@/lib/api";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { LANGUAGES } from "@/lib/whisper/protocol";
 import {
+  BOT_NAME,
   botError,
   botRequest,
   cleanBotReply,
@@ -29,6 +30,7 @@ import {
 
 export type BotNotes = { title: string; attendees: string | null; transcript: string; startedAt: Date };
 
+type Usage = { configured: boolean; used?: number; allowed?: number; free?: number; extra?: number; resetsOn?: string };
 type Relay = { ok: boolean; status: number; body: unknown; message?: string } | { error: string };
 
 /** "ActionBrain Notetaker": a bot that joins Meet, Teams and Zoom like Fireflies, using the customer's own Vexa account. */
@@ -48,7 +50,21 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
     notesRef.current = onNotes;
   });
 
-  const ready = Boolean(prefs.key.trim() && safeBaseUrl(prefs.baseUrl));
+  // ActionBrain's own notetaker, if the owner has set up the bot server; otherwise the customer's own Vexa account.
+  const [usage, setUsage] = useState<Usage | null>(null);
+  useEffect(() => {
+    let off = false;
+    authFetch("/api/notetaker/hosted", { method: "POST", body: JSON.stringify({ action: "usage" }) })
+      .then((r) => r.json())
+      .then((u: Usage) => !off && setUsage(u))
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [sent.length]);
+  const hosted = prefs.mode === "hosted" && Boolean(usage?.configured);
+  const ownReady = Boolean(prefs.key.trim() && safeBaseUrl(prefs.baseUrl));
+  const ready = hosted || (prefs.mode === "own" && ownReady);
   const keyOf = (b: { platform: string; nativeId: string }) => `${b.platform}/${b.nativeId}`;
 
   const update = (next: NotetakerPrefs) => {
@@ -64,6 +80,13 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
   // In a browser: through ActionBrain's relay (the bot service does not accept calls from browsers).
   const relay = useCallback(
     async (payload: Record<string, unknown>): Promise<Relay> => {
+      if (hosted) {
+        const res = await authFetch("/api/notetaker/hosted", { method: "POST", body: JSON.stringify(payload) });
+        const body = await res.json().catch(() => ({}));
+        if (body.error === "NO_MINUTES") return { error: "NO_MINUTES" };
+        if (!res.ok) return { error: typeof body.error === "string" ? body.error : "ActionBrain Notetaker had a problem." };
+        return { ok: true, status: res.status, body };
+      }
       const full = { baseUrl: prefs.baseUrl, key: prefs.key, ...payload };
       const direct = getDesktopBridge()?.vexa;
       if (direct) {
@@ -74,15 +97,20 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
       const res = await authFetch("/api/notetaker", { method: "POST", body: JSON.stringify(full) });
       return res.json().catch(() => ({ error: "The bot service answered with something unreadable." }));
     },
-    [prefs.baseUrl, prefs.key]
+    [hosted, prefs.baseUrl, prefs.key]
   );
 
   const send = useCallback(
     async (ref: MeetingRef, title: string, eventId?: string) => {
-      const r = await relay({ action: "send", bot: botRequest(ref, { botName: prefs.botName, language: prefs.language }) });
+      const r = await relay({ action: "send", title, bot: botRequest(ref, { botName: hosted ? BOT_NAME : prefs.botName, language: prefs.language }) });
+      if ("error" in r && r.error === "NO_MINUTES") {
+        throw new Error(
+          `You have used this month's ${usage?.allowed ?? 300} notetaker minutes. They refill on ${usage?.resetsOn ?? "the 1st of next month"}. Buying extra minutes is coming soon.`
+        );
+      }
       if ("error" in r) throw new Error(r.error);
       if (!r.ok) throw new Error(r.message ?? `The bot service refused (${r.status}).`);
-      const body = (r.body ?? {}) as { platform?: unknown; native_meeting_id?: unknown };
+      const body = (r.body ?? {}) as { platform?: unknown; native_meeting_id?: unknown; sessionId?: unknown; minutesLeft?: unknown };
       const bot: SentBot = {
         platform: (typeof body.platform === "string" ? body.platform : ref.platform) as Platform,
         nativeId: typeof body.native_meeting_id === "string" ? body.native_meeting_id : ref.nativeId,
@@ -90,10 +118,12 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
         title,
         sentAt: Date.now(),
         eventId,
+        sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
+        minutesLeft: typeof body.minutesLeft === "number" ? body.minutesLeft : undefined,
       };
       remember([...loadSentBots().filter((b) => keyOf(b) !== keyOf(bot)), bot]);
     },
-    [prefs.botName, prefs.language, relay, remember]
+    [hosted, usage, prefs.botName, prefs.language, relay, remember]
   );
 
   async function sendNow() {
@@ -111,7 +141,7 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
   }
 
   async function stop(b: SentBot) {
-    await relay({ action: "stop", platform: b.platform, nativeId: b.nativeId });
+    await relay({ action: "stop", platform: b.platform, nativeId: b.nativeId, sessionId: b.sessionId });
     setState((s) => ({ ...s, [keyOf(b)]: "Leaving the meeting; notes follow shortly" }));
   }
 
@@ -127,12 +157,17 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
         const k = keyOf(b);
         if (running.includes(`"${b.nativeId}"`)) {
           setState((s) => ({ ...s, [k]: "In the meeting, taking notes" }));
+          // ActionBrain's own notetaker: leave when this month's free minutes run out
+          if (b.minutesLeft !== undefined && (Date.now() - b.sentAt) / 60_000 >= b.minutesLeft) {
+            await relay({ action: "stop", platform: b.platform, nativeId: b.nativeId, sessionId: b.sessionId });
+            setState((s) => ({ ...s, [k]: "This month's free minutes ran out: leaving; notes follow" }));
+          }
           continue;
         }
         if (Date.now() - b.sentAt < 90_000 || collecting.current.has(k)) continue; // just sent: may still be joining
         collecting.current.add(k);
         setState((s) => ({ ...s, [k]: "Collecting the notes..." }));
-        const t = await relay({ action: "transcript", platform: b.platform, nativeId: b.nativeId });
+        const t = await relay({ action: "transcript", platform: b.platform, nativeId: b.nativeId, sessionId: b.sessionId });
         const segments = !("error" in t) && t.ok ? (((t.body as { segments?: Segment[] })?.segments ?? []) as Segment[]) : [];
         const text = transcriptText(segments);
         if (text) {
@@ -189,12 +224,62 @@ export function NotetakerPanel({ onNotes }: { onNotes: (notes: BotNotes) => Prom
         </button>
       </div>
       <p className="text-ink-muted">
-        Sends <strong>{prefs.botName}</strong> into Google Meet, Teams or Zoom as a visible participant, like Fireflies. When it leaves,
-        the speaker-labelled transcript becomes notes and tasks here. Uses your own bot account (Vexa, open source); ActionBrain keeps no
-        bot key and pays nothing. Tell everyone at the start that a notetaker is in the call.
+        Sends <strong>{hosted ? BOT_NAME : prefs.botName}</strong> into Google Meet, Teams or Zoom as a visible participant, like Fireflies.
+        When it leaves, the transcript with each speaker&apos;s name becomes notes and tasks here. Tell everyone at the start that a
+        notetaker is in the call.
       </p>
 
+      {usage?.configured && prefs.mode === "hosted" && typeof usage.used === "number" && typeof usage.allowed === "number" && (
+        <div className="grid gap-1.5" aria-label="Notetaker minutes this month">
+          <div className="flex flex-wrap justify-between gap-2 text-xs">
+            <span>
+              <strong>{Math.max(0, usage.allowed - usage.used)} minutes left</strong> this month ({usage.used} of {usage.allowed} used)
+            </span>
+            <span className="text-ink-muted">{usage.free} free minutes every month. Refills on {usage.resetsOn}.</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
+            <div
+              className={`h-full rounded-full ${usage.used >= usage.allowed ? "bg-danger-600" : "bg-brand-600"}`}
+              style={{ width: `${Math.min(100, (usage.used / Math.max(1, usage.allowed)) * 100)}%` }}
+            />
+          </div>
+          {usage.used >= usage.allowed && (
+            <p className="text-xs text-ink-muted">
+              This month&apos;s free minutes are used up. Buying extra minutes is coming soon; meanwhile the Windows helper and phone notes
+              stay free and unlimited.
+            </p>
+          )}
+        </div>
+      )}
+
       {open && (
+        <fieldset className="grid gap-2 sm:grid-cols-2">
+          <legend className="label">Which notetaker?</legend>
+          {(
+            [
+              ["hosted", "ActionBrain Notetaker", usage?.configured ? "Nothing to set up. Free minutes every month." : "Not available yet: being set up."],
+              ["own", "My own Vexa account", "Your own bot account (Vexa hosted or your own server). No monthly limit from ActionBrain."],
+            ] as const
+          ).map(([value, title, note]) => (
+            <label
+              key={value}
+              className={`press flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 ${prefs.mode === value ? "border-brand-600 bg-brand-50" : "border-line"}`}
+            >
+              <input
+                type="radio"
+                name="nt-mode"
+                aria-label={title}
+                className="mt-1 accent-brand-600"
+                checked={prefs.mode === value}
+                onChange={() => update({ ...prefs, mode: value })}
+              />
+              {title}: <span className="text-xs text-ink-muted">{note}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {open && prefs.mode === "own" && (
         <div className="animate-rise grid gap-3 rounded-md border border-line p-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
