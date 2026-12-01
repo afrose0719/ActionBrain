@@ -32,8 +32,13 @@ export function parseMeetingLink(raw: string): MeetingRef | null {
     return null;
   }
   if (host === "zoom.us" || host.endsWith(".zoom.us")) {
-    const m = /\/(?:j|wc\/join)\/(\d{9,12})/.exec(url.pathname);
-    return m ? { platform: "zoom", nativeId: m[1], passcode: url.searchParams.get("pwd") ?? undefined, meetingUrl } : null;
+    // /j/<id> (invite link), /wc/join/<id>, and the host's own /wc/<id>/start or /wc/<id>/join (Zoom web app)
+    const m = /\/(?:j|s|wc\/join|wc)\/(\d{9,12})(?:\/|$)/.exec(url.pathname);
+    if (!m) return null;
+    const pwd = url.searchParams.get("pwd") ?? undefined;
+    // Vexa needs the whole join link for Zoom: always hand it the standard invite form
+    const join = `https://zoom.us/j/${m[1]}${pwd ? `?pwd=${encodeURIComponent(pwd)}` : ""}`;
+    return { platform: "zoom", nativeId: m[1], passcode: pwd, meetingUrl: join };
   }
   return null;
 }
@@ -49,7 +54,12 @@ const ISO: Record<string, string> = {
 export function botRequest(ref: MeetingRef, opts: { botName?: string; language?: string | null } = {}): Record<string, string | boolean> {
   // recording_enabled false: hosted Vexa keeps the meeting AUDIO unless told not to; ActionBrain only needs the text (round 9)
   const body: Record<string, string | boolean> = { bot_name: (opts.botName || BOT_NAME).slice(0, 60), recording_enabled: false };
-  if (ref.nativeId) {
+  if (ref.platform === "zoom") {
+    // Vexa refuses Zoom without meeting_url ("required for zoom"); the passcode travels inside the link
+    body.platform = "zoom";
+    body.native_meeting_id = ref.nativeId;
+    body.meeting_url = ref.meetingUrl;
+  } else if (ref.nativeId) {
     body.platform = ref.platform;
     body.native_meeting_id = ref.nativeId;
     if (ref.passcode) body.passcode = ref.passcode;

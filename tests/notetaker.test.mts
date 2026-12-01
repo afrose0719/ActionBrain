@@ -86,3 +86,24 @@ test("the relay: logged-in users only, four fixed actions, no redirects, key nev
   assert.ok(!/\.from\(|insert\(|upsert\(/.test(route), "nothing is saved by the relay");
   for (const a of ['case "send"', 'case "status"', 'case "transcript"', 'case "stop"']) assert.ok(route.includes(a));
 });
+
+test("Zoom: invite links, web-client links and the host's start link all become the standard join link; Vexa gets meeting_url", () => {
+  for (const link of [
+    "https://us02web.zoom.us/j/83739445262?pwd=abc.1",
+    "https://app.zoom.us/wc/83739445262/start?ref_from=launch&ts=1&fromPWA=1&pwd=abc.1",
+    "https://app.zoom.us/wc/join/83739445262?pwd=abc.1",
+  ]) {
+    const r = parseMeetingLink(link);
+    assert.equal(r?.nativeId, "83739445262", link);
+    assert.equal(r?.meetingUrl, "https://zoom.us/j/83739445262?pwd=abc.1", link);
+  }
+  const body = botRequest(parseMeetingLink("https://zoom.us/j/83739445262?pwd=abc.1")!);
+  assert.equal(body.platform, "zoom");
+  assert.equal(body.meeting_url, "https://zoom.us/j/83739445262?pwd=abc.1", "Vexa refuses Zoom without meeting_url");
+  assert.equal(parseMeetingLink("https://zoom.us/profile"), null);
+});
+
+test("a bot that never got in or heard nothing uses 0 minutes", () => {
+  const route = readFileSync("src/app/api/notetaker/hosted/route.ts", "utf8");
+  assert.ok(route.includes("const minutes = segments.length ? minutesFromSegments(segments) : 0;"));
+});
