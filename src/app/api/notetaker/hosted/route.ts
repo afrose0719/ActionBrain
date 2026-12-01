@@ -117,8 +117,8 @@ export async function POST(request: Request) {
       const r = await vexa(cfg, "GET", `/transcripts/${path}`);
       const segments = r.ok ? (cleanBotReply("transcript", r.json) as { segments: Segment[] }).segments : [];
       if (session.status === "sent") {
-        const fallback = Math.ceil((Date.now() - Date.parse(session.created_at)) / 60_000);
-        const minutes = segments.length ? minutesFromSegments(segments) : Math.min(fallback, 5); // lobby only: charge at most 5
+        // Only time with words counts. A bot that never got in, waited in the lobby, or heard nothing uses 0 minutes.
+        const minutes = segments.length ? minutesFromSegments(segments) : 0;
         await db.rpc("notetaker_finish", { p_secret: cfg.secret, p_session: session.id, p_minutes: minutes, p_ok: segments.length > 0 });
       }
       return Response.json({ segments });
