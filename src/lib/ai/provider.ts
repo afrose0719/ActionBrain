@@ -14,6 +14,21 @@ export function isProvider(v: unknown): v is ProviderId {
 
 export type AiConfig = { provider: ProviderId; model?: string | null; apiKey: string };
 
+/** The provider's error, in words the user can act on. A refused key says where to fix it instead of the raw "invalid x-api-key". */
+export function providerError(provider: ProviderId, status: number, message: string | undefined): Error {
+  const raw = message?.trim() || `${PROVIDERS[provider].label} error ${status}`;
+  const keyRefused =
+    status === 401 ||
+    status === 403 ||
+    /api[ _-]?key|authentication|unauthori[sz]ed|permission denied/i.test(raw);
+  if (keyRefused) {
+    return new Error(
+      `${PROVIDERS[provider].label} refused your API key (it may be wrong, expired or revoked). Save a working key in Settings → AI provider, then try again.`
+    );
+  }
+  return new Error(raw);
+}
+
 /** Sends a prompt and returns the model's text reply. */
 export async function askModel(
   config: AiConfig,
@@ -31,7 +46,7 @@ export async function askModel(
       body: JSON.stringify({ model, max_tokens: options.maxTokens ?? 800, system, messages: [{ role: "user", content: user }] }),
     });
     const body = await res.json();
-    if (!res.ok) throw new Error(body?.error?.message ?? `Anthropic error ${res.status}`);
+    if (!res.ok) throw providerError("anthropic", res.status, body?.error?.message);
     return body.content?.[0]?.text ?? "";
   }
 
@@ -49,7 +64,7 @@ export async function askModel(
       }),
     });
     const body = await res.json();
-    if (!res.ok) throw new Error(body?.error?.message ?? `OpenAI error ${res.status}`);
+    if (!res.ok) throw providerError("openai", res.status, body?.error?.message);
     return body.choices?.[0]?.message?.content ?? "";
   }
 
@@ -63,6 +78,6 @@ export async function askModel(
     }),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(body?.error?.message ?? `Gemini error ${res.status}`);
+  if (!res.ok) throw providerError("gemini", res.status, body?.error?.message);
   return body.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
 }
