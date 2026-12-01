@@ -1,6 +1,7 @@
 import { getUserClient } from "@/lib/server-auth";
 import { LIMITS, readJsonBody } from "@/lib/body";
 import { botError, cleanBotReply, minutesFromSegments, type Segment } from "@/lib/notetaker";
+import { pinnedRequest, readCa } from "@/lib/pinned-https";
 
 // ActionBrain's OWN notetaker (Milestone 38): one bot server run by ActionBrain (open-source Vexa on our server), free minutes every
 // month per user, checked and recorded INSIDE the database (supabase/milestone38-notetaker-minutes.sql).
@@ -16,19 +17,23 @@ function config() {
   const url = process.env.NOTETAKER_HOSTED_URL?.replace(/\/+$/, "");
   const key = process.env.NOTETAKER_HOSTED_KEY;
   const secret = process.env.NOTETAKER_SECRET;
-  return url && key && secret ? { url, key, secret } : null;
+  // NOTETAKER_HOSTED_CA: the server's own certificate (our server has no public certificate); trusted alone, nothing else.
+  const ca = readCa(process.env.NOTETAKER_HOSTED_CA);
+  return url && key && secret ? { url, key, secret, ca } : null;
 }
 
-async function vexa(cfg: { url: string; key: string }, method: string, path: string, body?: unknown) {
-  const res = await fetch(cfg.url + path, {
-    method,
-    headers: { "X-API-Key": cfg.key, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-    redirect: "error",
-    signal: AbortSignal.timeout(20_000),
-    cache: "no-store",
-  });
-  const text = await res.text();
+async function vexa(cfg: { url: string; key: string; ca: string | null }, method: string, path: string, body?: unknown) {
+  const headers = { "X-API-Key": cfg.key, "Content-Type": "application/json" };
+  const payload = body ? JSON.stringify(body) : undefined;
+  let ok: boolean, status: number, text: string;
+  if (cfg.ca) {
+    ({ ok, status, text } = await pinnedRequest(cfg.url + path, { method, headers, body: payload, ca: cfg.ca }));
+  } else {
+    const res = await fetch(cfg.url + path, { method, headers, body: payload, redirect: "error", signal: AbortSignal.timeout(20_000), cache: "no-store" });
+    ({ ok, status } = res);
+    text = await res.text();
+  }
+  const res = { ok, status };
   let json: unknown = null;
   try {
     json = text && text.length < 2_000_000 ? JSON.parse(text) : null;

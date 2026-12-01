@@ -34,3 +34,29 @@ Vexa version pinned (`VEXA_REF`).
 
 ## Not built yet
 Payments for extra minutes (Razorpay needs the owner's business account; Google Play Billing for the Android app).
+
+## Shared server (how it is set up now: 69.46.73.x, Oracle Linux 8, other applications on the same machine)
+- Runs as the unprivileged user `actionbrain` with **rootless Podman** (no Docker install, no sudo); everything in
+  `/home/actionbrain/actionbrain` on the system disk (not `/u01`).
+- **Caps for the whole user** (set once by root): `systemctl set-property user-$(id -u actionbrain).slice CPUQuota=400% MemoryLimit=12G`,
+  and `loginctl enable-linger actionbrain` so containers keep running after logout.
+- `vexa-lite-podman.sh up|down|status`: Vexa Lite v0.12 (one container), Postgres, storage, and multilingual CPU speech-to-text
+  (faster-whisper-small); random internal passwords in `vexa.env` (mode 600); API only on `127.0.0.1:8056`.
+- TLS entrance: Caddy container `actionbrain-tls` on **69.46.73.30:18443** only, with a self-signed certificate for that IP
+  (`~/actionbrain/tls/cert.pem`, valid 10 years). The website trusts exactly this certificate (`NOTETAKER_HOSTED_CA`).
+  Nginx (port 80), the Oracle database (1521) and the other ports are not touched.
+- Vexa user "ActionBrain Notetaker" (max 2 bots at once); its API key (scope `bot`) is in `~/actionbrain/api-key.txt` (mode 600).
+
+### Vercel settings for this server
+- `NOTETAKER_HOSTED_URL` = `https://69.46.73.30:18443`
+- `NOTETAKER_HOSTED_KEY` = contents of `/home/actionbrain/actionbrain/api-key.txt` (read it as root; never paste it in chat)
+- `NOTETAKER_HOSTED_CA` = the certificate, base64 on one line: `base64 -w0 /home/actionbrain/actionbrain/tls/cert.pem`
+- `NOTETAKER_SECRET` = your long random secret (same value as in Supabase, milestone38 bottom)
+
+### Undo everything (as root, about a minute)
+```
+sudo -u actionbrain XDG_RUNTIME_DIR=/run/user/$(id -u actionbrain) podman system reset -f
+loginctl disable-linger actionbrain
+systemctl revert user-$(id -u actionbrain).slice
+userdel -r actionbrain && rm -rf /u01/actionbrain
+```
