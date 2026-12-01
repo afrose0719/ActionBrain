@@ -3,7 +3,7 @@
 # "actionbrain". Mirrors Vexa's deploy/lite/Makefile "up" target (v0.12.28) with these differences:
 #   * nothing is published on public addresses: only the API gateway, on 127.0.0.1:8056 (a TLS proxy in front is separate)
 #   * random internal passwords (Postgres, storage, admin token) instead of the published defaults
-#   * local CPU speech-to-text with a MULTILINGUAL model (default faster-whisper-small), so no transcription key is needed
+#   * local CPU speech-to-text with a MULTILINGUAL model (default faster-whisper-base: fast enough on an older CPU; set WHISPER_MODEL=Systran/faster-whisper-small for better Tamil on a faster machine), so no transcription key is needed
 #   * no terminal / agent ports, no Claude credentials mounted
 # Resource caps come from the user's systemd slice (CPUQuota=400%, MemoryLimit=12G), set once by root.
 # Usage:  bash vexa-lite-podman.sh up | down | status
@@ -16,7 +16,7 @@ PG=vexa-lite-postgres; PG_IMAGE=docker.io/library/postgres:17-alpine
 ST=vexa-lite-storage;  ST_IMAGE=docker.io/versity/versitygw:v1.8.0@sha256:30292fc2eeacc67a36993b01f7a7a5e3361a19cced0e80c1d71cfa2a4b0a2499
 WH=vexa-lite-whisper;  WH_IMAGE=docker.io/fedirz/faster-whisper-server:latest-cpu
 APP=vexa-lite;         APP_IMAGE="docker.io/vexaai/vexa-lite:${VEXA_TAG:-v012}"
-WHISPER_MODEL="${WHISPER_MODEL:-Systran/faster-whisper-small}"
+WHISPER_MODEL="${WHISPER_MODEL:-Systran/faster-whisper-base}"
 # The speech container runs 8-bit with as many threads as the CPU cap (CPUQuota=400%): ~30% faster on an older Xeon than the
 # defaults (float32, every core). Measured: 11 s of speech in 4.9 s instead of 6.7 s.
 BUCKET=vexa

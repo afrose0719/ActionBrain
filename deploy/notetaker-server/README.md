@@ -41,7 +41,7 @@ Payments for extra minutes (Razorpay needs the owner's business account; Google 
 - **Caps for the whole user** (set once by root): `systemctl set-property user-$(id -u actionbrain).slice CPUQuota=400% MemoryLimit=12G`,
   and `loginctl enable-linger actionbrain` so containers keep running after logout.
 - `vexa-lite-podman.sh up|down|status`: Vexa Lite v0.12 (one container), Postgres, storage, and multilingual CPU speech-to-text
-  (faster-whisper-small); random internal passwords in `vexa.env` (mode 600); API only on `127.0.0.1:8056`.
+  (faster-whisper-base, 8-bit, 4 threads; "small" was too slow on this Xeon: the bot re-sends each speaker's audio every 2 s and requests timed out); random internal passwords in `vexa.env` (mode 600); API only on `127.0.0.1:8056`.
 - TLS entrance: Caddy container `actionbrain-tls` on **69.46.73.30:18443** only, with a self-signed certificate for that IP
   (`~/actionbrain/tls/cert.pem`, valid 10 years). The website trusts exactly this certificate (`NOTETAKER_HOSTED_CA`).
   Nginx (port 80), the Oracle database (1521) and the other ports are not touched.
