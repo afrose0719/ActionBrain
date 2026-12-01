@@ -61,7 +61,28 @@ export function botRequest(ref: MeetingRef, opts: { botName?: string; language?:
   return body;
 }
 
-export type Segment = { text?: unknown; speaker?: unknown; absolute_start_time?: unknown; start_time?: unknown };
+export type Segment = {
+  text?: unknown;
+  speaker?: unknown;
+  absolute_start_time?: unknown;
+  absolute_end_time?: unknown;
+  start_time?: unknown;
+  end_time?: unknown;
+};
+
+/** How many minutes a meeting used: from the first word to the last, rounded up (at least 1 if anything was said). */
+export function minutesFromSegments(segments: Segment[]): number {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const s of segments) {
+    const a = typeof s.absolute_start_time === "string" ? Date.parse(s.absolute_start_time) : typeof s.start_time === "number" ? s.start_time * 1000 : NaN;
+    const z = typeof s.absolute_end_time === "string" ? Date.parse(s.absolute_end_time) : typeof s.end_time === "number" ? s.end_time * 1000 : a;
+    if (Number.isFinite(a)) first = Math.min(first, a);
+    if (Number.isFinite(z)) last = Math.max(last, z);
+  }
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return segments.length ? 1 : 0;
+  return Math.max(1, Math.ceil((last - first) / 60_000));
+}
 
 /** Vexa's speaker-labelled segments as a readable transcript: one paragraph per turn, "Name: what they said". */
 export function transcriptText(segments: Segment[]): string {
@@ -128,8 +149,28 @@ export function safeBaseUrl(raw: string): string | null {
 
 // ---------------- settings and the bots sent, kept only in this browser ----------------
 
-export type NotetakerPrefs = { baseUrl: string; key: string; botName: string; autoJoin: boolean; language: string | null; remember?: boolean };
-export type SentBot = { platform: Platform; nativeId: string; meetingUrl: string; title: string; sentAt: number; eventId?: string };
+/** mode: "hosted" = ActionBrain's own notetaker (free minutes each month); "own" = the customer's own Vexa account. */
+export type NotetakerPrefs = {
+  baseUrl: string;
+  key: string;
+  botName: string;
+  autoJoin: boolean;
+  language: string | null;
+  remember?: boolean;
+  mode: "hosted" | "own";
+};
+export type SentBot = {
+  platform: Platform;
+  nativeId: string;
+  meetingUrl: string;
+  title: string;
+  sentAt: number;
+  eventId?: string;
+  /** set for ActionBrain's own notetaker: the session the minutes are recorded on */
+  sessionId?: string;
+  /** minutes this user had left when the bot was sent (the bot is stopped when they run out) */
+  minutesLeft?: number;
+};
 
 const PREFS = "actionbrain.notetaker";
 const SENT = "actionbrain.notetaker.sent";
@@ -160,6 +201,7 @@ export function loadNotetakerPrefs(): NotetakerPrefs {
     autoJoin: p.autoJoin === true,
     language: typeof p.language === "string" ? p.language : null,
     remember: p.remember === true || key.remembered,
+    mode: p.mode === "own" ? "own" : "hosted",
   };
 }
 export const saveNotetakerPrefs = (p: NotetakerPrefs) => {
@@ -195,7 +237,9 @@ export function cleanBotReply(action: string, body: unknown): unknown {
           text: str(s.text, 5000),
           speaker: str(s.speaker, 120),
           absolute_start_time: str(s.absolute_start_time, 40),
+          absolute_end_time: str(s.absolute_end_time, 40),
           start_time: typeof s.start_time === "number" ? s.start_time : undefined,
+          end_time: typeof s.end_time === "number" ? s.end_time : undefined,
         };
       }),
     };
