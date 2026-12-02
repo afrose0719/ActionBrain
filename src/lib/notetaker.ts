@@ -94,25 +94,44 @@ export function minutesFromSegments(segments: Segment[]): number {
   return Math.max(1, Math.ceil((last - first) / 60_000));
 }
 
-/** Vexa's speaker-labelled segments as a readable transcript: one paragraph per turn, "Name: what they said". */
-export function transcriptText(segments: Segment[]): string {
+/**
+ * Vexa's speaker-labelled segments as a readable transcript: one paragraph per turn, "[10:41] Name: what they said".
+ * The time is the turn's first word, as a clock time (in `timeZone`, default: this device's) when Vexa gives absolute
+ * times, else minutes:seconds from the start. A long turn by one speaker gets a new time line every 2 minutes.
+ */
+export function transcriptText(segments: Segment[], opts: { timeZone?: string } = {}): string {
   const ordered = segments
     .filter((s) => typeof s.text === "string" && s.text.trim())
-    .map((s, i) => ({
-      text: (s.text as string).trim(),
-      speaker: typeof s.speaker === "string" && s.speaker.trim() ? s.speaker.trim() : "Speaker",
-      at: typeof s.absolute_start_time === "string" ? Date.parse(s.absolute_start_time) : typeof s.start_time === "number" ? s.start_time * 1000 : i,
-      i,
-    }))
+    .map((s, i) => {
+      const abs = typeof s.absolute_start_time === "string" ? Date.parse(s.absolute_start_time) : NaN;
+      const rel = typeof s.start_time === "number" ? s.start_time * 1000 : NaN;
+      return {
+        text: (s.text as string).trim(),
+        speaker: typeof s.speaker === "string" && s.speaker.trim() ? s.speaker.trim() : "Speaker",
+        abs,
+        rel,
+        at: Number.isFinite(abs) ? abs : Number.isFinite(rel) ? rel : i,
+        i,
+      };
+    })
     .sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at));
-  const turns: { speaker: string; parts: string[] }[] = [];
+  const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: opts.timeZone });
+  const stamp = (s: (typeof ordered)[number]) => {
+    if (Number.isFinite(s.abs)) return `[${clock.format(s.abs)}] `;
+    if (Number.isFinite(s.rel)) {
+      const sec = Math.max(0, Math.floor(s.rel / 1000));
+      return `[${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}] `;
+    }
+    return "";
+  };
+  const turns: { speaker: string; stamp: string; at: number; parts: string[] }[] = [];
   for (const s of ordered) {
     const last = turns.at(-1);
-    if (last && last.speaker === s.speaker) {
+    if (last && last.speaker === s.speaker && s.at - last.at < 120_000) {
       if (last.parts.at(-1) !== s.text) last.parts.push(s.text); // the live stream can repeat a confirmed segment
-    } else turns.push({ speaker: s.speaker, parts: [s.text] });
+    } else turns.push({ speaker: s.speaker, stamp: stamp(s), at: s.at, parts: [s.text] });
   }
-  return turns.map((t) => `${t.speaker}: ${t.parts.join(" ")}`).join("\n\n");
+  return turns.map((t) => `${t.stamp}${t.speaker}: ${t.parts.join(" ")}`).join("\n\n");
 }
 
 /** Who spoke (for the meeting's attendees field). */

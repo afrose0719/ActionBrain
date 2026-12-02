@@ -20,6 +20,26 @@ WHISPER_MODEL="${WHISPER_MODEL:-Systran/faster-whisper-base}"
 # The speech container runs 8-bit with as many threads as the CPU cap (CPUQuota=400%): ~30% faster on an older Xeon than the
 # defaults (float32, every core). Measured: 11 s of speech in 4.9 s instead of 6.7 s.
 BUCKET=vexa
+GATE=vexa-lite-sttgate   # stt-gate.mjs: drops abandoned speech requests so a slow CPU never builds a backlog
+# The bot re-sends each speaker's audio window every 2 s (up to 30 s of audio): on this CPU one speaker alone kept speech-to-text
+# 100% busy. Patched copies of Vexa's two buffer files send every BOT_SUBMIT_S seconds with windows of at most BOT_WINDOW_S.
+BOT_SUBMIT_S="${BOT_SUBMIT_S:-4}"; BOT_WINDOW_S="${BOT_WINDOW_S:-20}"
+BUF_FILES="/app/core/meetings/modules/buffer/dist/gmeet-compatible-buffer.js /app/core/meetings/modules/gmeet-pipeline/dist/speaker-streams.js"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+patch_bot() { # writes patched copies to $DIR/patches and prints the podman -v options that mount them
+  mkdir -p "$DIR/patches"
+  local f out
+  for f in $BUF_FILES; do
+    out="$DIR/patches/$(basename "$f")"
+    podman run --rm --entrypoint cat "$APP_IMAGE" "$f" > "$out.orig"
+    sed -e "s/submitInterval ?? 2;/submitInterval ?? $BOT_SUBMIT_S;/" -e "s/maxBufferDuration ?? 30;/maxBufferDuration ?? $BOT_WINDOW_S;/" "$out.orig" > "$out"
+    if ! grep -q "submitInterval ?? $BOT_SUBMIT_S;" "$out" || ! grep -q "maxBufferDuration ?? $BOT_WINDOW_S;" "$out"; then
+      echo "  ! $(basename "$f"): this Vexa version changed; running it unpatched" >&2; continue
+    fi
+    printf -- '-v %s:%s:ro ' "$out" "$f"
+  done
+}
 
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
 
@@ -77,13 +97,23 @@ up() {
   fi
   wait_for speech-to-text curl -sf http://127.0.0.1:8083/health
 
-  echo "Vexa Lite ($APP_IMAGE)..."
+  echo "Speech-to-text gate ($GATE)..."
+  [ "$HERE/stt-gate.mjs" -ef "$DIR/stt-gate.mjs" ] || cp "$HERE/stt-gate.mjs" "$DIR/stt-gate.mjs"
+  podman rm -f $GATE >/dev/null 2>&1 || true
+  podman run -d --name $GATE --network $NET --restart unless-stopped \
+    -e UPSTREAM="http://$WH:8000" -e MAX_INFLIGHT=1 -e MAX_WAIT_MS=20000 \
+    -v "$DIR/stt-gate.mjs:/gate/stt-gate.mjs:ro" --entrypoint node --log-opt max-size=5m "$APP_IMAGE" /gate/stt-gate.mjs >/dev/null
+  wait_for "speech-to-text gate" podman exec $GATE node -e "fetch('http://127.0.0.1:8000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+
+  echo "Vexa Lite ($APP_IMAGE, bot sends audio every ${BOT_SUBMIT_S}s, windows up to ${BOT_WINDOW_S}s)..."
+  local mounts; mounts="$(patch_bot)"
   podman rm -f $APP >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086
   podman run -d --name $APP --shm-size=2g --network $NET --restart unless-stopped \
-    -p 127.0.0.1:8056:8056 \
+    -p 127.0.0.1:8056:8056 $mounts \
     -e DB_HOST=$PG -e DB_PORT=5432 -e DB_NAME=vexa -e DB_USER=postgres -e DB_PASSWORD="$PG_PASSWORD" \
     -e ADMIN_API_TOKEN="$ADMIN_TOKEN" -e ADMIN_TOKEN="$ADMIN_TOKEN" \
-    -e TRANSCRIPTION_SERVICE_URL="http://$WH:8000" -e TRANSCRIPTION_SERVICE_TOKEN= \
+    -e TRANSCRIPTION_SERVICE_URL="http://$GATE:8000" -e TRANSCRIPTION_SERVICE_TOKEN= \
     -e MINIO_ENDPOINT=$ST:9000 -e MINIO_ACCESS_KEY="$STORAGE_ACCESS_KEY" -e MINIO_SECRET_KEY="$STORAGE_SECRET_KEY" \
     -e MINIO_BUCKET=$BUCKET -e MINIO_SECURE=false \
     -e VEXA_PUBLIC_API_URL=http://localhost:8056 \
@@ -95,7 +125,7 @@ up() {
 }
 
 down() {
-  podman rm -f $APP $WH $PG $ST >/dev/null 2>&1 || true
+  podman rm -f $APP $GATE $WH $PG $ST >/dev/null 2>&1 || true
   podman network rm $NET >/dev/null 2>&1 || true
   echo "Stopped (data volumes kept; 'podman volume rm vexa-lite-pgdata vexa-lite-storagedata vexa-lite-hf' to wipe)."
 }
