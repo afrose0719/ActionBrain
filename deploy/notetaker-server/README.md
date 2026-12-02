@@ -41,7 +41,13 @@ Payments for extra minutes (Razorpay needs the owner's business account; Google 
 - **Caps for the whole user** (set once by root): `systemctl set-property user-$(id -u actionbrain).slice CPUQuota=400% MemoryLimit=12G`,
   and `loginctl enable-linger actionbrain` so containers keep running after logout.
 - `vexa-lite-podman.sh up|down|status`: Vexa Lite v0.12 (one container), Postgres, storage, and multilingual CPU speech-to-text
-  (faster-whisper-small); random internal passwords in `vexa.env` (mode 600); API only on `127.0.0.1:8056`.
+  (faster-whisper-base, 8-bit, 4 threads; "small" was too slow on this Xeon: the bot re-sends each speaker's audio every 2 s and requests timed out); random internal passwords in `vexa.env` (mode 600); API only on `127.0.0.1:8056`.
+- **Keeping up on a slow CPU** (after a 30-minute, 3-person Teams call kept only its first 40 seconds on 2026-12-02):
+  - `stt-gate.mjs` (container `vexa-lite-sttgate`) sits between the bot and Whisper: one job at a time, skips requests whose
+    caller already gave up, answers "busy" after 20 s so the bot retries with fresh audio instead of Whisper doing stale work.
+  - The bot's buffer files are mounted as patched copies: audio sent every 4 s (was 2 s), windows of at most 20 s (was 30 s).
+    Set `BOT_SUBMIT_S` / `BOT_WINDOW_S` to change; if a new Vexa version changes those lines, the script runs it unpatched.
+  - Load test (3 people talking non-stop, 11 s clips): 53 requests, 0 timeouts, ~5.3 s per reply. Before: all timed out.
 - TLS entrance: Caddy container `actionbrain-tls` on **69.46.73.30:18443** only, with a self-signed certificate for that IP
   (`~/actionbrain/tls/cert.pem`, valid 10 years). The website trusts exactly this certificate (`NOTETAKER_HOSTED_CA`).
   Nginx (port 80), the Oracle database (1521) and the other ports are not touched.

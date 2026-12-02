@@ -45,9 +45,24 @@ test("speaker-labelled transcript: in time order, one paragraph per turn, repeat
     { speaker: "Priya", text: "Quote Friday-kulla anuppuren.", absolute_start_time: "2026-11-28T10:00:05Z" },
     { speaker: "", text: "  ", absolute_start_time: "2026-11-28T10:00:10Z" },
   ];
-  assert.equal(transcriptText(segs), "Priya: Hi all, Quote Friday-kulla anuppuren.\n\nAfrose: Okay, thanks.");
+  assert.equal(transcriptText(segs, { timeZone: "UTC" }), "[10:00] Priya: Hi all, Quote Friday-kulla anuppuren.\n\n[10:00] Afrose: Okay, thanks.");
+  assert.equal(transcriptText(segs, { timeZone: "Asia/Kolkata" }).slice(0, 14), "[15:30] Priya:", "shown in the user's own time zone");
   assert.deepEqual(speakersOf(segs), ["Priya", "Afrose"]);
   assert.equal(transcriptText([]), "");
+});
+
+test("who said what, when: a new time line for each speaker turn and every 2 minutes of one speaker", () => {
+  const segs = [
+    { speaker: "Deepak", text: "Status update first.", absolute_start_time: "2026-12-02T05:11:44Z" },
+    { speaker: "Deepak", text: "Then the RCA.", absolute_start_time: "2026-12-02T05:12:10Z" },
+    { speaker: "Deepak", text: "Still me, much later.", absolute_start_time: "2026-12-02T05:15:00Z" },
+    { speaker: "Subathra", text: "Okay.", absolute_start_time: "2026-12-02T05:15:30Z" },
+  ];
+  assert.equal(
+    transcriptText(segs, { timeZone: "Asia/Kolkata" }),
+    "[10:41] Deepak: Status update first. Then the RCA.\n\n[10:45] Deepak: Still me, much later.\n\n[10:45] Subathra: Okay."
+  );
+  assert.equal(transcriptText([{ speaker: "A", text: "Hi", start_time: 75 }]), "[01:15] A: Hi", "relative times as mm:ss");
 });
 
 test("auto-join picks meetings starting now (2 min ago to 1 min ahead), with a link, not sent before", () => {
