@@ -1,7 +1,7 @@
 import { getUserClient } from "@/lib/server-auth";
 import { LIMITS, readJsonBody } from "@/lib/body";
 import { botError, cleanBotReply, minutesFromSegments, type Segment } from "@/lib/notetaker";
-import { pinnedRequest, readCa } from "@/lib/pinned-https";
+import { hostedConfig as config, vexa } from "@/lib/notetaker-server";
 
 // ActionBrain's OWN notetaker (Milestone 38): one bot server run by ActionBrain (open-source Vexa on our server), free minutes every
 // month per user, checked and recorded INSIDE the database (supabase/milestone38-notetaker-minutes.sql).
@@ -12,36 +12,6 @@ import { pinnedRequest, readCa } from "@/lib/pinned-https";
 const PLATFORMS = new Set(["google_meet", "teams", "zoom"]);
 const ID = /^[A-Za-z0-9-]{1,60}$/;
 const BOT_FIELDS = ["bot_name", "platform", "native_meeting_id", "passcode", "meeting_url", "language"] as const;
-
-function config() {
-  const url = process.env.NOTETAKER_HOSTED_URL?.replace(/\/+$/, "");
-  const key = process.env.NOTETAKER_HOSTED_KEY;
-  const secret = process.env.NOTETAKER_SECRET;
-  // NOTETAKER_HOSTED_CA: the server's own certificate (our server has no public certificate); trusted alone, nothing else.
-  const ca = readCa(process.env.NOTETAKER_HOSTED_CA);
-  return url && key && secret ? { url, key, secret, ca } : null;
-}
-
-async function vexa(cfg: { url: string; key: string; ca: string | null }, method: string, path: string, body?: unknown) {
-  const headers = { "X-API-Key": cfg.key, "Content-Type": "application/json" };
-  const payload = body ? JSON.stringify(body) : undefined;
-  let ok: boolean, status: number, text: string;
-  if (cfg.ca) {
-    ({ ok, status, text } = await pinnedRequest(cfg.url + path, { method, headers, body: payload, ca: cfg.ca }));
-  } else {
-    const res = await fetch(cfg.url + path, { method, headers, body: payload, redirect: "error", signal: AbortSignal.timeout(20_000), cache: "no-store" });
-    ({ ok, status } = res);
-    text = await res.text();
-  }
-  const res = { ok, status };
-  let json: unknown = null;
-  try {
-    json = text && text.length < 2_000_000 ? JSON.parse(text) : null;
-  } catch {
-    json = null;
-  }
-  return { ok: res.ok, status: res.status, json };
-}
 
 export async function POST(request: Request) {
   const auth = await getUserClient(request);

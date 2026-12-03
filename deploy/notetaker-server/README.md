@@ -51,6 +51,9 @@ Payments for extra minutes (Razorpay needs the owner's business account; Google 
 - TLS entrance: Caddy container `actionbrain-tls` on **69.46.73.30:18443** only, with a self-signed certificate for that IP
   (`~/actionbrain/tls/cert.pem`, valid 10 years). The website trusts exactly this certificate (`NOTETAKER_HOSTED_CA`).
   Nginx (port 80), the Oracle database (1521) and the other ports are not touched.
+- **Outlook auto-join clock** (`tick.mjs`, container `actionbrain-tick`, 64 MB / 0.1 CPU): calls the website once a minute so bots join
+  calendar meetings by themselves. Off until `~/actionbrain/tick-secret` exists; `bash vexa-lite-podman.sh tick` (re)starts only it.
+  See `docs/outlook-autojoin.md`.
 - Vexa user "ActionBrain Notetaker" (max 2 bots at once); its API key (scope `bot`) is in `~/actionbrain/api-key.txt` (mode 600).
 
 ### Vercel settings for this server

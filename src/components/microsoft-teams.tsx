@@ -29,6 +29,7 @@ export function MicrosoftTeams() {
     setError("");
     const state = crypto.randomUUID();
     sessionStorage.setItem("ms_state", state); // checked again when Microsoft sends the person back
+    sessionStorage.removeItem("ms_purpose");
     const res = await authFetch(`/api/microsoft/connect?state=${state}`);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
