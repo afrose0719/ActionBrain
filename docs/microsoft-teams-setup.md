@@ -50,7 +50,7 @@ You register ActionBrain as an app with Microsoft. It is free, and the same regi
 3. **Redirect URI** (platform **Web**). Add **both**, for each site you use (your deployed address, and `http://localhost:3000` for local work):
    - `https://YOUR-URL/microsoft/callback` (where signed-in users return)
    - `https://YOUR-URL/microsoft-approved` (where an administrator lands after approving)
-4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions:** add `Chat.Read`, `User.Read`, `offline_access`, `openid`, `profile`. Do **not** add anything else. (The administrator's link asks for exactly this list, so it must be configured here.)
+4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions:** add `Chat.Read`, `User.Read`, `offline_access`, `openid`, `profile`, and **`Calendars.Read`** (only for Outlook auto-join, see `docs/outlook-autojoin.md`; the Teams sign-in itself never asks for it). Do **not** add anything else. (The administrator's link asks for exactly this list, so it must be configured here.)
 5. **Certificates & secrets → New client secret.** Copy the secret's **Value** immediately (it is shown once).
 6. Copy the **Application (client) ID** from the Overview page.
 7. Put both in your server's settings (Vercel → Project → Settings → Environment Variables), then **redeploy**:

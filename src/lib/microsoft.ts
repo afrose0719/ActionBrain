@@ -11,6 +11,9 @@
 
 export const SCOPES = ["openid", "profile", "offline_access", "User.Read", "Chat.Read"];
 export const CHAT_SCOPE = "Chat.Read";
+/** Outlook calendar auto-join (Milestone 39) is a SEPARATE sign-in that asks only to read the calendar, never the chats. */
+export const CALENDAR_SCOPE = "Calendars.Read";
+export const CALENDAR_SCOPES = ["openid", "profile", "offline_access", "User.Read", CALENDAR_SCOPE];
 
 const MAX_CHATS = 15; // chats looked at per sync
 const MAX_MESSAGES = 30; // newest messages read per chat per sync
@@ -56,13 +59,13 @@ export function adminRedirectUri(request: Request, env: Env = process.env) {
 
 const authority = (tenant: string) => `https://login.microsoftonline.com/${encodeURIComponent(tenant)}`;
 
-export function buildAuthUrl(clientId: string, redirect: string, state: string, tenant = "organizations") {
+export function buildAuthUrl(clientId: string, redirect: string, state: string, tenant = "organizations", scopes: string[] = SCOPES) {
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
     redirect_uri: redirect,
     response_mode: "query",
-    scope: SCOPES.join(" "),
+    scope: scopes.join(" "),
     state,
     prompt: "select_account", // people often have a personal and a work account: let them choose
   });
@@ -129,29 +132,35 @@ export function identityFromIdToken(idToken?: string): Identity {
   }
 }
 
-export async function exchangeCode(code: string, redirect: string, fetchImpl: FetchLike = fetch, env: Env = process.env) {
+export async function exchangeCode(
+  code: string,
+  redirect: string,
+  fetchImpl: FetchLike = fetch,
+  env: Env = process.env,
+  opts: { scopes: string[]; required: string; refusal: string } = { scopes: SCOPES, required: CHAT_SCOPE, refusal: "Chat access was not granted. Connect again and approve reading your chats." }
+) {
   const cfg = microsoftConfig(env);
   if (!cfg) throw new MicrosoftError("Microsoft is not configured on this server.", "FAILED");
   const data = await tokenRequest(
     cfg.tenant,
-    { code, client_id: cfg.id, client_secret: cfg.secret, redirect_uri: redirect, grant_type: "authorization_code", scope: SCOPES.join(" ") },
+    { code, client_id: cfg.id, client_secret: cfg.secret, redirect_uri: redirect, grant_type: "authorization_code", scope: opts.scopes.join(" ") },
     fetchImpl
   );
   if (!data.refresh_token) throw new MicrosoftError("Microsoft did not return a refresh token. Try connecting again.", "FAILED");
   // People can often untick permissions on the consent screen, so check what was really granted.
-  if (!normalizeScopes(data.scope).includes(CHAT_SCOPE.toLowerCase())) {
-    throw new MicrosoftError("Chat access was not granted. Connect again and approve reading your chats.", "FAILED");
+  if (!normalizeScopes(data.scope).includes(opts.required.toLowerCase())) {
+    throw new MicrosoftError(opts.refusal, "FAILED");
   }
   return { refreshToken: data.refresh_token, accessToken: data.access_token ?? null, scopes: normalizeScopes(data.scope), identity: identityFromIdToken(data.id_token) };
 }
 
 /** Microsoft may hand back a NEW refresh token each time. If it does, the caller must store it. */
-export async function accessTokenFrom(refreshToken: string, fetchImpl: FetchLike = fetch, env: Env = process.env) {
+export async function accessTokenFrom(refreshToken: string, fetchImpl: FetchLike = fetch, env: Env = process.env, scopes: string[] = SCOPES) {
   const cfg = microsoftConfig(env);
   if (!cfg) throw new MicrosoftError("Microsoft is not configured on this server.", "FAILED");
   const data = await tokenRequest(
     cfg.tenant,
-    { refresh_token: refreshToken, client_id: cfg.id, client_secret: cfg.secret, grant_type: "refresh_token", scope: SCOPES.join(" ") },
+    { refresh_token: refreshToken, client_id: cfg.id, client_secret: cfg.secret, grant_type: "refresh_token", scope: scopes.join(" ") },
     fetchImpl
   );
   if (!data.access_token) throw new MicrosoftError("Microsoft did not return an access token.", "FAILED");
@@ -176,13 +185,13 @@ export type IngestItem = { source: "teams"; sender: string; text: string; group:
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
-async function graphGet<T>(accessToken: string, url: string, fetchImpl: FetchLike): Promise<T> {
-  const res = await fetchImpl(url.startsWith("http") ? url : `${GRAPH}${url}`, { headers: { authorization: `Bearer ${accessToken}` } });
+async function graphGet<T>(accessToken: string, url: string, fetchImpl: FetchLike, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetchImpl(url.startsWith("http") ? url : `${GRAPH}${url}`, { headers: { authorization: `Bearer ${accessToken}`, ...headers } });
   if (res.ok) return (await res.json()) as T;
   const body = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
   if (res.status === 401) throw new MicrosoftError("Microsoft no longer accepts the saved sign-in. Please reconnect.", "TOKEN_REVOKED");
   if (res.status === 403) {
-    throw new MicrosoftError("Microsoft refused to share your chats. Your organisation may need to approve ActionBrain (see \"Ask your admin\").", "ADMIN_APPROVAL");
+    throw new MicrosoftError("Microsoft refused access. Your organisation may need to approve ActionBrain (see \"Ask your admin\").", "ADMIN_APPROVAL");
   }
   if (res.status === 429) throw new MicrosoftError("Microsoft asked ActionBrain to slow down. Try again in a minute.", "RATE_LIMITED");
   const code = body.error?.code;
@@ -321,4 +330,34 @@ export async function syncTeams(accessToken: string, since: string, myId: string
 export async function fetchMyId(accessToken: string, fetchImpl: FetchLike = fetch): Promise<string | null> {
   const me = await graphGet<{ id?: string }>(accessToken, "/me?$select=id", fetchImpl);
   return typeof me.id === "string" ? me.id : null;
+}
+
+// ---------------- reading the Outlook calendar (Milestone 39: auto-join) ----------------
+
+export type GraphEvent = {
+  id: string;
+  subject?: string | null;
+  start?: { dateTime?: string; timeZone?: string } | null;
+  isAllDay?: boolean;
+  isCancelled?: boolean;
+  isOrganizer?: boolean;
+  responseStatus?: { response?: string } | null;
+  onlineMeeting?: { joinUrl?: string | null } | null;
+  location?: { displayName?: string | null } | null;
+  body?: { content?: string | null } | null;
+  attendees?: { emailAddress?: { name?: string | null } | null }[];
+};
+
+/** The meetings in the user's calendar that overlap [from, to]. Times come back in UTC; the body as plain text (to find a link in it). */
+export async function fetchCalendarView(accessToken: string, from: Date, to: Date, fetchImpl: FetchLike = fetch): Promise<GraphEvent[]> {
+  const q = new URLSearchParams({
+    startDateTime: from.toISOString(),
+    endDateTime: to.toISOString(),
+    $select: "id,subject,start,isAllDay,isCancelled,isOrganizer,responseStatus,onlineMeeting,location,body,attendees",
+    $top: "25",
+  });
+  const page = await graphGet<{ value?: GraphEvent[] }>(accessToken, `/me/calendarView?${q}`, fetchImpl, {
+    Prefer: 'outlook.timezone="UTC", outlook.body-content-type="text"',
+  });
+  return page.value ?? [];
 }

@@ -20,7 +20,10 @@ export default function MicrosoftCallbackPage() {
     (async () => {
       const params = new URLSearchParams(window.location.search);
       const expected = sessionStorage.getItem("ms_state");
+      // "autojoin": the calendar sign-in for Outlook auto-join (Milestone 39); otherwise the Teams chats sign-in
+      const autojoin = sessionStorage.getItem("ms_purpose") === "autojoin";
       sessionStorage.removeItem("ms_state");
+      sessionStorage.removeItem("ms_purpose");
 
       if (params.get("error")) return setError(friendlyAuthError(params.get("error"), params.get("error_description")).message);
 
@@ -31,9 +34,11 @@ export default function MicrosoftCallbackPage() {
       const code = params.get("code");
       if (!code) return setError("Microsoft did not send a code.");
 
-      const res = await authFetch("/api/microsoft/connect", { method: "POST", body: JSON.stringify({ code }) });
+      const res = autojoin
+        ? await authFetch("/api/notetaker/autojoin", { method: "POST", body: JSON.stringify({ code, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) })
+        : await authFetch("/api/microsoft/connect", { method: "POST", body: JSON.stringify({ code }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) return setError(body.error ?? "Could not connect Microsoft Teams.");
+      if (!res.ok) return setError(body.error ?? (autojoin ? "Could not connect your Outlook calendar." : "Could not connect Microsoft Teams."));
       router.replace("/settings");
     })();
   }, [router]);
@@ -48,7 +53,7 @@ export default function MicrosoftCallbackPage() {
           </Link>
         </>
       ) : (
-        <p className="text-ink-muted">Connecting Microsoft Teams...</p>
+        <p className="text-ink-muted">Connecting Microsoft...</p>
       )}
     </div>
   );

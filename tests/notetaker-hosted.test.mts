@@ -19,7 +19,8 @@ test("hosted notetaker: the database limit is checked BEFORE the bot is sent; th
   const r = readFileSync("src/app/api/notetaker/hosted/route.ts", "utf8");
   const send = r.slice(r.indexOf('if (action === "send")'));
   assert.ok(send.indexOf('db.rpc("notetaker_start"') < send.indexOf('vexa(cfg, "POST", "/bots"'), "limit before sending");
-  assert.ok(r.includes("process.env.NOTETAKER_SECRET") && !/b\.secret|body\.secret/.test(r), "the secret never comes from the browser");
+  const lib = readFileSync("src/lib/notetaker-server.ts", "utf8");
+  assert.ok(lib.includes("env.NOTETAKER_SECRET") && r.includes("hostedConfig as config") && !/b\.secret|body\.secret/.test(r), "the secret never comes from the browser");
   assert.ok(r.includes("recording_enabled: false"));
   assert.ok(r.includes('if (/NO_MINUTES/.test(error.message)) return Response.json({ error: "NO_MINUTES" }, { status: 402 })'));
 });

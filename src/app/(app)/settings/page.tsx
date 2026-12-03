@@ -8,6 +8,7 @@ import { useInstall } from "@/lib/use-install";
 import { DataControls } from "@/components/data-controls";
 import { PhoneIntake } from "@/components/phone-intake";
 import { MicrosoftTeams } from "@/components/microsoft-teams";
+import { OutlookAutojoin } from "@/components/outlook-autojoin";
 import { ZeroTouchSettings } from "@/components/zero-touch-settings";
 import { PROVIDERS, type ProviderId } from "@/lib/ai/provider";
 
@@ -230,6 +231,8 @@ export default function SettingsPage() {
       <PhoneIntake />
 
       <MicrosoftTeams />
+
+      <OutlookAutojoin />
 
       <section className="card">
         <div className="flex items-center gap-2 border-b border-line px-5 py-4">
