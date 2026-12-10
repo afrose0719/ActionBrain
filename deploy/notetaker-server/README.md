@@ -54,6 +54,9 @@ Payments for extra minutes (Razorpay needs the owner's business account; Google 
 - **Outlook auto-join clock** (`tick.mjs`, container `actionbrain-tick`, 64 MB / 0.1 CPU): calls the website once a minute so bots join
   calendar meetings by themselves. Off until `~/actionbrain/tick-secret` exists; `bash vexa-lite-podman.sh tick` (re)starts only it.
   See `docs/outlook-autojoin.md`.
+- **Supabase keep-alive** (`keepalive.mjs`, container `actionbrain-keepalive`, 32 MB): three small reads with the public key every 6 hours,
+  so the free Supabase project is not paused (it was on 2026-12-10 despite Vercel's daily cron). Reads `~/actionbrain/supabase.env`
+  (`SUPABASE_URL`, `SUPABASE_ANON_KEY`: public values). `bash vexa-lite-podman.sh keepalive` (re)starts only it; `podman logs actionbrain-keepalive`.
 - Vexa user "ActionBrain Notetaker" (max 2 bots at once); its API key (scope `bot`) is in `~/actionbrain/api-key.txt` (mode 600).
 
 ### Vercel settings for this server
