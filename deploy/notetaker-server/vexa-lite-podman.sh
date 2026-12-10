@@ -6,7 +6,7 @@
 #   * local CPU speech-to-text with a MULTILINGUAL model (default faster-whisper-base: fast enough on an older CPU; set WHISPER_MODEL=Systran/faster-whisper-small for better Tamil on a faster machine), so no transcription key is needed
 #   * no terminal / agent ports, no Claude credentials mounted
 # Resource caps come from the user's systemd slice (CPUQuota=400%, MemoryLimit=12G), set once by root.
-# Usage:  bash vexa-lite-podman.sh up | tick | down | status   (tick: (re)start only the Outlook auto-join clock)
+# Usage:  bash vexa-lite-podman.sh up | tick | keepalive | down | status   (tick / keepalive: (re)start only that small container)
 set -euo pipefail
 
 DIR="$HOME/actionbrain"
@@ -22,6 +22,7 @@ WHISPER_MODEL="${WHISPER_MODEL:-Systran/faster-whisper-base}"
 BUCKET=vexa
 GATE=vexa-lite-sttgate   # stt-gate.mjs: drops abandoned speech requests so a slow CPU never builds a backlog
 TICK=actionbrain-tick    # tick.mjs: Outlook calendar auto-join clock; runs only when $DIR/tick-secret exists (see README)
+KEEP=actionbrain-keepalive  # keepalive.mjs: stops the free Supabase project pausing; runs when $DIR/supabase.env exists
 TICK_URL="${TICK_URL:-https://action-brain-sigma.vercel.app/api/notetaker/autojoin/tick}"
 # The bot re-sends each speaker's audio window every 2 s (up to 30 s of audio): on this CPU one speaker alone kept speech-to-text
 # 100% busy. Patched copies of Vexa's two buffer files send every BOT_SUBMIT_S seconds with windows of at most BOT_WINDOW_S.
@@ -123,6 +124,7 @@ up() {
     "$APP_IMAGE" >/dev/null
   wait_for "Vexa API (127.0.0.1:8056)" curl -sf http://127.0.0.1:8056/health
   tick_up
+  keepalive_up
   systemctl --user enable --now podman-restart.service >/dev/null 2>&1 || true  # start again after a server reboot
   echo "Done. Nothing is published publicly; the API answers on 127.0.0.1:8056 only."
 }
@@ -138,12 +140,22 @@ tick_up() { # the auto-join clock: tiny (64 MB, a tenth of a CPU), talks only to
   echo "  ✓ auto-join clock calling $TICK_URL every minute"
 }
 
+keepalive_up() { # 32 MB, a twentieth of a CPU; reads $DIR/supabase.env (SUPABASE_URL=..., SUPABASE_ANON_KEY=..., public values)
+  podman rm -f $KEEP >/dev/null 2>&1 || true
+  if [ ! -f "$DIR/supabase.env" ]; then echo "  - Supabase keep-alive off (no $DIR/supabase.env)"; return 0; fi
+  chmod 600 "$DIR/supabase.env"
+  [ "$HERE/keepalive.mjs" -ef "$DIR/keepalive.mjs" ] || cp "$HERE/keepalive.mjs" "$DIR/keepalive.mjs"
+  podman run -d --name $KEEP --restart unless-stopped --memory 32m --cpus 0.05 --env-file "$DIR/supabase.env" \
+    -v "$DIR/keepalive.mjs:/keep/keepalive.mjs:ro" --entrypoint node --log-opt max-size=1m "$APP_IMAGE" /keep/keepalive.mjs >/dev/null
+  echo "  ✓ Supabase keep-alive every 6 hours"
+}
+
 down() {
-  podman rm -f $TICK $APP $GATE $WH $PG $ST >/dev/null 2>&1 || true
+  podman rm -f $KEEP $TICK $APP $GATE $WH $PG $ST >/dev/null 2>&1 || true
   podman network rm $NET >/dev/null 2>&1 || true
   echo "Stopped (data volumes kept; 'podman volume rm vexa-lite-pgdata vexa-lite-storagedata vexa-lite-hf' to wipe)."
 }
 
 status() { podman ps --format '{{.Names}}  {{.Status}}  {{.Ports}}'; podman stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}}' 2>/dev/null || true; }
 
-case "${1:-}" in up) up ;; tick) tick_up ;; down) down ;; status) status ;; *) echo "usage: $0 up|tick|down|status"; exit 1 ;; esac
+case "${1:-}" in up) up ;; tick) tick_up ;; keepalive) keepalive_up ;; down) down ;; status) status ;; *) echo "usage: $0 up|tick|keepalive|down|status"; exit 1 ;; esac

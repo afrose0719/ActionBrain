@@ -5,6 +5,9 @@
 //
 // The read uses the public key and Row Level Security, so it sees nothing (an empty list) and returns nothing. When CRON_SECRET is
 // set, only Vercel Cron (which sends it) can trigger it.
+//
+// Backup since 2026-12-10 (the project was paused anyway): ActionBrain's always-on bot server also reads the database every 6 hours
+// (deploy/notetaker-server/keepalive.mjs).
 
 export const dynamic = "force-dynamic";
 
